@@ -27,7 +27,9 @@ queue.register('meeting.process', async ({ meetingId }: { meetingId: string }) =
     meeting.status = 'processing';
     meeting.processingError = undefined;
     await meeting.save();
-    const people = (await User.find({ _id: { $in: meeting.attendees } }).lean()).map((u) => ({ id: String(u._id), name: u.name }));
+    // attendees if ticked; otherwise everyone in the organisation (names help spelling and owners)
+    const who = meeting.attendees?.length ? { _id: { $in: meeting.attendees } } : { orgId: meeting.orgId, active: true };
+    const people = (await User.find(who).select('name').lean()).map((u) => ({ id: String(u._id), name: u.name }));
     if (!meeting.transcript && meeting.recordingPath) {
       const t = await transcribe(meeting.recordingPath, people.map((p) => p.name));
       meeting.transcript = t.text;

@@ -47,7 +47,7 @@ async function whisper(filePath: string, prompt: string, language?: string) {
   form.append('file', new Blob([fs.readFileSync(filePath)]), path.basename(filePath));
   form.append('model', config.sttModel);
   form.append('response_format', 'verbose_json');
-  form.append('prompt', prompt);
+  if (prompt) form.append('prompt', prompt);
   if (language) form.append('language', language);
   const res = await fetch(`${config.sttBaseUrl.replace(/\/$/, '')}/audio/transcriptions`, {
     method: 'POST',
@@ -58,18 +58,77 @@ async function whisper(filePath: string, prompt: string, language?: string) {
   return (await res.json()) as any;
 }
 
+/** Any non-Latin script Whisper may answer in for Urdu speech: Devanagari, or Arabic/Urdu. */
+export const NON_LATIN = /[ऀ-ॿ؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+
+/**
+ * Converts a transcript to Roman Urdu letter by letter in meaning, WITHOUT translating:
+ * English words stay English, Urdu words are written in Latin letters. Uses an
+ * OpenAI-compatible chat endpoint (the same Groq key as speech-to-text).
+ */
+export async function romanize(lines: string[], names: string[] = []): Promise<string[] | null> {
+  const numbered = lines.map((l, i) => `${i + 1}| ${l}`).join('\n');
+  const res = await fetch(`${config.sttBaseUrl.replace(/\/$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.sttKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: config.romanizeModel,
+      temperature: 0,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You transliterate meeting transcripts written in Hindi (Devanagari) or Urdu script into Roman Urdu (Latin letters), the way Pakistanis type Urdu on WhatsApp. ' +
+            'Rules: 1) NEVER translate. Change only the alphabet. 2) Words that were spoken in English must be written in normal English spelling (हेलो -> Hello, डाटाबेस -> database, मीटिंग -> meeting, फ्राइडे -> Friday). ' +
+            '3) Urdu/Hindi words use common, simple WhatsApp spellings (मेरा नाम -> mera naam, कर देना -> kar dena, होता -> hota, है -> hai, हैं -> hain, शाह -> Shah). 4) Keep numbers, punctuation and the line numbers "N|" exactly. ' +
+            '6) If a word sounds like one of the people listed below, write that person\'s name exactly as listed (हारी शाह -> Haris Shah). ' +
+            '5) Output only the numbered lines, nothing else.' +
+            (names.length ? ` People in this meeting (use these spellings): ${names.join(', ')}.` : ''),
+        },
+        { role: 'user', content: numbered },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    console.warn(`[stt] romanize failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    return null;
+  }
+  const data: any = await res.json();
+  const out = String(data.choices?.[0]?.message?.content || '');
+  const map = new Map<number, string>();
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/^\s*(\d+)\s*\|\s?(.*)$/);
+    if (m) map.set(Number(m[1]), m[2].trim());
+  }
+  if (map.size !== lines.length) return null;
+  const result = lines.map((_, i) => map.get(i + 1) ?? '');
+  return result.some((l) => NON_LATIN.test(l)) ? null : result;
+}
+
 export async function transcribe(filePath: string, names: string[] = []): Promise<Transcript> {
   if (!config.sttKey) {
     throw new Error('No speech-to-text key configured. Set STT_API_KEY, or paste the transcript instead.');
   }
   const prompt = sttPrompt(names);
   let data = await whisper(filePath, prompt, config.sttLanguage || undefined);
-  // Spoken Urdu came back in Hindi script: transcribe again in Latin script (Roman Urdu + English).
-  if (!config.sttLanguage && DEVANAGARI.test(String(data.text))) {
-    data = await whisper(filePath, prompt, 'en');
+  let language: string | undefined = data.language;
+  if (!config.sttLanguage && NON_LATIN.test(String(data.text))) {
+    // Urdu speech. Whisper's Urdu mode tends to translate English words ("Hello" -> "marhaba");
+    // its Hindi mode writes what was actually said, so take that and only change the alphabet.
+    // only the names as a hint: a full Roman-letter example makes Hindi mode skip words
+    data = await whisper(filePath, names.length ? `${names.join(', ')}.` : '', 'hi');
+    language = 'Urdu (Roman)';
+    const segs: any[] = data.segments || [];
+    const lines = segs.length ? segs.map((s) => String(s.text).trim()) : [String(data.text).trim()];
+    const roman = await romanize(lines, names);
+    if (roman) {
+      const segments = segs.map((s, i) => ({ start: s.start, end: s.end, text: roman[i] }));
+      return { text: roman.join(' '), language, segments };
+    }
+    console.warn('[stt] could not convert to Roman Urdu; keeping the original script');
   }
   const segments = (data.segments || []).map((s: any) => ({ start: s.start, end: s.end, text: String(s.text).trim() }));
-  return { text: data.text, language: data.language, segments };
+  return { text: data.text, language, segments };
 }
 
 // ---------------- Meeting extraction ----------------

@@ -23,6 +23,8 @@ export const config = {
   sttModel: process.env.STT_MODEL || 'whisper-large-v3',
   /** Optional: force a language code (e.g. 'ur' for Urdu script, 'en'). Empty = auto, Roman Urdu/English preferred. */
   sttLanguage: process.env.STT_LANGUAGE || '',
+  /** Chat model on the same OpenAI-compatible endpoint, used to write Urdu speech in Roman letters. */
+  romanizeModel: process.env.STT_ROMANIZE_MODEL || 'openai/gpt-oss-120b',
   schedulerIntervalSec: Number(process.env.SCHEDULER_INTERVAL_SEC || 30),
 };
 
