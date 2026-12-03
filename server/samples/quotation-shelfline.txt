@@ -1,0 +1,17 @@
+Supplier: ShelfLine Traders
+Shop 4, Badami Bagh, Lahore
+NTN: 3398812-1
+
+QUOTATION
+Quote No: SL/Q/0457
+Date: 02/12/2026
+Valid Until: 20/12/2026
+Bill To: Al-Noor Traders
+
+Description                      Qty   Unit Price    Amount
+Medium duty shelving unit        20    8,200         164,000
+Installation                     1     30,000        30,000
+
+Subtotal: Rs. 194,000
+Sales Tax 18%: Rs. 34,920
+Grand Total: Rs. 228,920
