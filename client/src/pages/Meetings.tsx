@@ -4,6 +4,7 @@ import { Mic, Plus, Search, Upload } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useProjects, useUsers } from '../hooks';
+import Recorder from '../components/Recorder';
 import { Empty, ErrorBox, fmtDate, Modal, PageLoading, Spinner, Status, toInputDate, useLoad, useToast } from '../ui';
 
 export default function Meetings() {
@@ -98,7 +99,8 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
   const [date, setDate] = useState(toInputDate(new Date()));
   const [attendees, setAttendees] = useState<string[]>([]);
   const [projectId, setProjectId] = useState('');
-  const [mode, setMode] = useState<'paste' | 'file'>('paste');
+  const [mode, setMode] = useState<'paste' | 'file' | 'record'>('paste');
+  const [recording, setRecording] = useState<File | null>(null);
   const [transcript, setTranscript] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,6 +111,7 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
     if (!title.trim()) return setError('Give the meeting a title.');
     if (mode === 'paste' && !transcript.trim()) return setError('Paste the meeting notes or transcript.');
     if (mode === 'file' && !file) return setError('Choose an audio file or a .txt transcript.');
+    if (mode === 'record' && !recording) return setError('Record the meeting first, then press Stop.');
     const fd = new FormData();
     fd.append('title', title);
     fd.append('meetingDate', date);
@@ -116,6 +119,7 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
     if (projectId) fd.append('projectId', projectId);
     if (mode === 'paste') fd.append('transcript', transcript);
     if (mode === 'file' && file) fd.append('recording', file);
+    if (mode === 'record' && recording) fd.append('recording', recording);
     setBusy(true);
     try {
       const m = await api.post('/meetings', fd);
@@ -185,8 +189,13 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <button className={`tab ${mode === 'file' ? 'active' : ''}`} onClick={() => setMode('file')}>
           Upload audio or .txt
         </button>
+        <button className={`tab ${mode === 'record' ? 'active' : ''}`} onClick={() => setMode('record')}>
+          <Mic size={14} /> Record now
+        </button>
       </div>
-      {mode === 'paste' ? (
+      {mode === 'record' ? (
+        <Recorder onRecorded={setRecording} />
+      ) : mode === 'paste' ? (
         <label className="field">
           <span className="hint">English, Urdu or Roman Urdu are all fine. "Name: text" lines help match speakers.</span>
           <textarea rows={10} value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder={'Sara: Ali, please collect three quotations by Friday.\nAli: Ji, main kar dunga.'} />
