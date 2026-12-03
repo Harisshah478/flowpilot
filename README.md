@@ -29,7 +29,7 @@ Open **http://localhost:5173**. On first start the database is created in `serve
 | zainab / `auditor@flowpilot.demo` | Auditor | Read-only, audit log |
 
 ### Five-minute demo script
-1. **Meetings → New meeting**, attach `server/samples/warehouse-meeting-transcript.txt`. Review the proposed action items (owners, dates, confidence), then **Confirm & create tasks** into a new project.
+1. **Meetings → New meeting**, attach `server/samples/warehouse-meeting-transcript.txt` (or the audio recording `server/samples/warehouse-meeting.wav` once `STT_API_KEY` is set). Review the proposed action items (owners, dates, confidence), then **Confirm & create tasks** into a new project.
 2. **Documents → Upload** `server/samples/quotation-rackmasters.txt` (Rs 815,380). Check the fields beside the original and press **Verify**. The *Procurement Approval* workflow starts automatically.
 3. Log in as **Sara** and approve. Because the amount is over 500,000, the run goes to **Usman (CEO)**. Approve again.
 4. Two tasks are now running in parallel (purchase order and storage). Complete both, and the run finishes.
