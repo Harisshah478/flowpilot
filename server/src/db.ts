@@ -19,9 +19,17 @@ export async function connectDb(opts: { ephemeral?: boolean } = {}) {
       instance.storageEngine = 'wiredTiger';
       instance.port = 27027;
     }
-    const server = await MongoMemoryServer.create({ instance });
-    memoryServer = server;
-    uri = server.getUri('flowpilot');
+    try {
+      const server = await MongoMemoryServer.create({ instance });
+      memoryServer = server;
+      uri = server.getUri('flowpilot');
+    } catch (err) {
+      // If FlowPilot was closed abruptly, its embedded database can still be running and
+      // holding the data folder. Reuse that database instead of failing to start.
+      if (opts.ephemeral || !/DBPathInUse|lock file/i.test(String((err as Error)?.message))) throw err;
+      uri = 'mongodb://127.0.0.1:27027/flowpilot';
+      console.warn('[db] The data folder is already in use by a running FlowPilot database - connecting to it on port 27027.');
+    }
   }
   await mongoose.connect(uri);
   // build every declared index, including the compound ones declared after the models

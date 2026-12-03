@@ -2,12 +2,12 @@
 // (A shell "a & b" runs them one after the other on Windows, so the app never starts.)
 import { spawn } from 'node:child_process';
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const procs = [
-  ['api', ['run', 'dev', '--workspace', 'server']],
-  ['web', ['run', 'dev', '--workspace', 'client']],
-].map(([name, args]) => {
-  const p = spawn(npm, args, { stdio: ['inherit', 'pipe', 'pipe'], shell: process.platform === 'win32' });
+  ['api', 'npm run dev --workspace server'],
+  ['web', 'npm run dev --workspace client'],
+].map(([name, command]) => {
+  // one fixed command string (no user input) run through the shell, which Windows needs for npm.cmd
+  const p = spawn(command, { stdio: ['inherit', 'pipe', 'pipe'], shell: true });
   const prefix = (chunk) =>
     chunk
       .toString()
