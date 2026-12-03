@@ -87,17 +87,100 @@ function splitSentences(transcript: string) {
   return out;
 }
 
-function findPerson(text: string, people: Person[]): Person | undefined {
-  const lower = text.toLowerCase();
-  let best: { p: Person; idx: number } | undefined;
+/** Levenshtein edit distance (dynamic programming, O(a*b) time, O(b) memory). */
+export function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * True when a transcript word is a (possibly misspelled) name part. Speech-to-text often
+ * misspells names ("Bailal" for Bilal, "Sarah" for Sara), so names of 4+ letters allow
+ * a small edit distance; the first letter must match and short names must match exactly
+ * so ordinary words ("all", "also") are not mistaken for "Ali".
+ */
+export function nameMatches(word: string, namePart: string): boolean {
+  const w = word.toLowerCase();
+  const n = namePart.toLowerCase();
+  if (w === n) return true;
+  if (n.length < 4 || w[0] !== n[0] || Math.abs(w.length - n.length) > 2) return false;
+  return editDistance(w, n) <= (n.length <= 5 ? 1 : 2);
+}
+
+const NOT_NAMES = new Set(['admin', 'auditor', 'manager', 'team', 'demo']);
+
+export function findPerson(text: string, people: Person[]): Person | undefined {
+  const words = [...text.matchAll(/[A-Za-z][A-Za-z'-]*/g)].map((m) => ({ w: m[0].replace(/'s$/i, ''), idx: m.index ?? 0 }));
+  let best: { p: Person; idx: number; exact: boolean } | undefined;
   for (const p of people) {
-    const parts = [p.name, ...p.name.split(/\s+/)].map((x) => x.toLowerCase()).filter((x) => x.length > 2);
+    const parts = p.name.split(/\s+/).filter((x) => x.length > 2 && !NOT_NAMES.has(x.toLowerCase()));
     for (const part of parts) {
-      const idx = lower.search(new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
-      if (idx >= 0 && (!best || idx < best.idx)) best = { p, idx };
+      for (const { w, idx } of words) {
+        if (!nameMatches(w, part)) continue;
+        const exact = w.toLowerCase() === part.toLowerCase();
+        // earliest mention wins; at the same position an exact match beats a fuzzy one
+        if (!best || idx < best.idx || (idx === best.idx && exact && !best.exact)) best = { p, idx, exact };
+        break;
+      }
     }
   }
   return best?.p;
+}
+
+const STOP = new Set(
+  'a an the and or to for of on in at by is are be will would can could should must please okay ok sure i you we he she they it this that them their our your my me us also just then so with as from yes theek hai ji haan acha'.split(' '),
+);
+
+function keyTokens(text: string, people: Person[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.toLowerCase().match(/[a-z0-9]+/g) || []) {
+    if (STOP.has(raw)) continue;
+    if (people.some((p) => p.name.split(/\s+/).some((part) => nameMatches(raw, part)))) continue;
+    out.add(raw.length > 3 ? raw.replace(/(ies)$/, 'y').replace(/s$/, '') : raw);
+  }
+  return out;
+}
+
+type ActionItem = MeetingExtraction['actionItems'][number];
+
+/**
+ * Merges action items that describe the same task, e.g. the request ("Ali, please collect
+ * quotations by Friday") and the acceptance ("I will collect the quotations by Friday").
+ * Two items are the same task when their owners and due dates don't conflict and they
+ * share at least 3 key words covering 60%+ of the shorter one (overlap coefficient).
+ */
+export function mergeDuplicateActions(items: ActionItem[], people: Person[]): ActionItem[] {
+  const out: (ActionItem & { tokens: Set<string> })[] = [];
+  for (const item of items) {
+    const tokens = keyTokens(item.text, people);
+    const twin = out.find((o) => {
+      if (o.ownerUserId && item.ownerUserId && o.ownerUserId !== item.ownerUserId) return false;
+      if (o.dueDate && item.dueDate && o.dueDate !== item.dueDate) return false;
+      let shared = 0;
+      for (const t of tokens) if (o.tokens.has(t)) shared++;
+      return shared >= 3 && shared / Math.max(1, Math.min(tokens.size, o.tokens.size)) >= 0.6;
+    });
+    if (!twin) {
+      out.push({ ...item, tokens });
+      continue;
+    }
+    twin.ownerName ??= item.ownerName;
+    twin.ownerUserId ??= item.ownerUserId;
+    twin.dueDate ??= item.dueDate;
+    for (const t of tokens) twin.tokens.add(t);
+    // the task was both asked for and accepted, so we are more sure about it
+    twin.confidence = Math.round(Math.min(0.9, Math.max(twin.confidence, item.confidence) + 0.1) * 100) / 100;
+    twin.uncertain = !twin.ownerUserId || !twin.dueDate;
+    twin.sourceQuote = [twin.sourceQuote, item.sourceQuote].filter(Boolean).join(' / ');
+  }
+  return out.map(({ tokens: _t, ...rest }) => rest);
 }
 
 function cleanAction(text: string) {
@@ -122,7 +205,7 @@ export function extractMeetingRules(transcript: string, people: Person[], meetin
       let owner = findPerson(text, people);
       // "I will / main karunga" -> the speaker owns it
       if (!owner && speaker && /\b(i will|i'll|i can|main|mai|mein)\b/i.test(text)) {
-        owner = people.find((p) => p.name.toLowerCase().startsWith(speaker.toLowerCase().split(' ')[0]));
+        owner = findPerson(speaker, people);
       }
       const due = parseDeadline(text, meetingDate);
       const uncertain = !owner || !due;
@@ -140,13 +223,14 @@ export function extractMeetingRules(transcript: string, people: Person[], meetin
     }
   }
 
+  const merged = mergeDuplicateActions(actionItems, people);
   const topical = sentences.slice(0, 3).map((s) => s.text).join(' ');
   const summary =
     `${topical.slice(0, 400)}${topical.length > 400 ? '...' : ''}\n\n` +
-    `Rule-based summary: ${decisions.length} decision(s), ${actionItems.length} proposed action item(s), ` +
+    `Rule-based summary: ${decisions.length} decision(s), ${merged.length} proposed action item(s), ` +
     `${openQuestions.length} open question(s) detected. Review before confirming.`;
 
-  return { summary, decisions, actionItems, openQuestions: openQuestions.slice(0, 10) };
+  return { summary, decisions, actionItems: merged, openQuestions: openQuestions.slice(0, 10) };
 }
 
 // ---------------- Documents ----------------

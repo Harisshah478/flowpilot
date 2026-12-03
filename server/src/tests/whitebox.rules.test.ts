@@ -6,7 +6,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { classifyDocument, extractDocumentRules, extractMeetingRules, normaliseDate, parseDeadline, validateDocument } from '../ai/rules.js';
+import {
+  classifyDocument,
+  editDistance,
+  extractDocumentRules,
+  extractMeetingRules,
+  findPerson,
+  mergeDuplicateActions,
+  nameMatches,
+  normaliseDate,
+  parseDeadline,
+  validateDocument,
+} from '../ai/rules.js';
 import { evaluateCondition, evaluateRule, interpolate } from '../engine/conditions.js';
 import { validateWorkflow } from '../engine/validator.js';
 import { expenseGraph, procurementGraph } from '../seed.js';
@@ -210,4 +221,57 @@ test('validateWorkflow: a loop through an approval is allowed (rework loop)', ()
     ],
   });
   assert.equal(r.valid, true, r.errors.join(', '));
+});
+
+// ---------- name matching and duplicate merging ----------
+const TEAM = [
+  { id: 'u1', name: 'Sara Ahmed' },
+  { id: 'u2', name: 'Ali Raza' },
+  { id: 'u3', name: 'Bilal Khan' },
+  { id: 'u4', name: 'Ayesha Malik' },
+  { id: 'u5', name: 'Hamza Admin' },
+];
+
+test('editDistance: classic cases', () => {
+  assert.equal(editDistance('bilal', 'bailal'), 1);
+  assert.equal(editDistance('kitten', 'sitting'), 3);
+  assert.equal(editDistance('', 'abc'), 3);
+  assert.equal(editDistance('same', 'same'), 0);
+});
+
+test('nameMatches: speech-to-text misspellings match, ordinary words do not (boundaries)', () => {
+  assert.equal(nameMatches('Bailal', 'Bilal'), true); // 1 edit, 5 letters
+  assert.equal(nameMatches('Sarah', 'Sara'), true); // 1 edit
+  assert.equal(nameMatches('Aisha', 'Ayesha'), true); // 2 edits, 6 letters
+  assert.equal(nameMatches('all', 'Ali'), false); // short names must be exact
+  assert.equal(nameMatches('also', 'Ali'), false);
+  assert.equal(nameMatches('Mara', 'Sara'), false); // first letter differs
+  assert.equal(nameMatches('Bilbo', 'Bilal'), false); // 2 edits on a 5-letter name
+});
+
+test('findPerson: fuzzy match, earliest mention wins, role words are not names', () => {
+  assert.equal(findPerson('Bailal, you will prepare the floor plan', TEAM)?.id, 'u3');
+  assert.equal(findPerson('Sarah asked Ali to check', TEAM)?.id, 'u1');
+  assert.equal(findPerson('the admin will check it', TEAM), undefined);
+  assert.equal(findPerson('we will all meet', TEAM), undefined);
+});
+
+test('mergeDuplicateActions: request + acceptance become one task; different owners stay separate', () => {
+  const base = { confidence: 0.5, uncertain: true };
+  const merged = mergeDuplicateActions(
+    [
+      { ...base, text: 'Ali, please collect three quotations for the new storage racks by Friday', ownerUserId: 'u2', ownerName: 'Ali Raza', dueDate: '2026-12-04', confidence: 0.7 },
+      { ...base, text: 'Okay, I will collect the rack quotations and share them by Friday', dueDate: '2026-12-04' },
+      { ...base, text: 'Bilal, you will prepare the floor plan for the new section by 15 December', dueDate: '2026-12-15' },
+      { ...base, text: 'I will prepare the floor plan by 15 December', ownerUserId: 'u3', ownerName: 'Bilal Khan', dueDate: '2026-12-15' },
+      { ...base, text: 'Ayesha will collect the rack quotations by Friday', ownerUserId: 'u4', dueDate: '2026-12-04' },
+    ],
+    TEAM,
+  );
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].ownerUserId, 'u2');
+  assert.ok(merged[0].confidence > 0.7, 'confirmed twice -> more confident');
+  assert.equal(merged[1].ownerUserId, 'u3', 'owner filled in from the acceptance');
+  assert.equal(merged[1].uncertain, false);
+  assert.equal(merged[2].ownerUserId, 'u4', 'same words but a different owner is a different task');
 });
