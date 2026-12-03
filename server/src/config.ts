@@ -21,6 +21,8 @@ export const config = {
   sttKey: process.env.STT_API_KEY || '',
   sttBaseUrl: process.env.STT_BASE_URL || 'https://api.groq.com/openai/v1',
   sttModel: process.env.STT_MODEL || 'whisper-large-v3',
+  /** Optional: force a language code (e.g. 'ur' for Urdu script, 'en'). Empty = auto, Roman Urdu/English preferred. */
+  sttLanguage: process.env.STT_LANGUAGE || '',
   schedulerIntervalSec: Number(process.env.SCHEDULER_INTERVAL_SEC || 30),
 };
 

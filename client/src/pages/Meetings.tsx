@@ -139,6 +139,11 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
       wide
       footer={
         <>
+          {error && (
+            <span className="badge red" role="alert" style={{ marginRight: 'auto', whiteSpace: 'normal', padding: '6px 10px' }}>
+              {error}
+            </span>
+          )}
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
@@ -148,7 +153,6 @@ function NewMeeting({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         </>
       }
     >
-      {error && <ErrorBox error={error} />}
       <div className="form-grid">
         <label className="field">
           Title

@@ -144,7 +144,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .modal.wide { max-width: 820px; }
 .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
 .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.modal-foot { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-foot { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; align-items: center; gap: 8px; position: sticky; bottom: 0; background: var(--surface); border-radius: 0 0 14px 14px; z-index: 1; }
 
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--surface); box-shadow: -8px 0 30px rgba(0, 0, 0, 0.15); z-index: 90; display: flex; flex-direction: column; }
 .drawer-body { padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }

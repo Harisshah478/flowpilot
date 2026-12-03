@@ -27,14 +27,14 @@ queue.register('meeting.process', async ({ meetingId }: { meetingId: string }) =
     meeting.status = 'processing';
     meeting.processingError = undefined;
     await meeting.save();
+    const people = (await User.find({ _id: { $in: meeting.attendees } }).lean()).map((u) => ({ id: String(u._id), name: u.name }));
     if (!meeting.transcript && meeting.recordingPath) {
-      const t = await transcribe(meeting.recordingPath);
+      const t = await transcribe(meeting.recordingPath, people.map((p) => p.name));
       meeting.transcript = t.text;
       meeting.language = t.language;
       meeting.transcriptSegments = t.segments as any;
     }
     if (!meeting.transcript) throw new Error('No transcript available');
-    const people = (await User.find({ _id: { $in: meeting.attendees } }).lean()).map((u) => ({ id: String(u._id), name: u.name }));
     const result = await extractMeeting(meeting.transcript, people, meeting.meetingDate || new Date());
     meeting.summary = result.summary;
     meeting.decisions = result.decisions as any;

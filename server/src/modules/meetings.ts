@@ -91,6 +91,11 @@ meetingsRouter.post(
     if (!meeting) throw new HttpError(404, 'Meeting not found');
     if (meeting.status === 'confirmed') throw new HttpError(409, 'Already confirmed');
     meeting.status = 'uploaded';
+    // audio meetings are transcribed again (e.g. after a speech-to-text fix); pasted text is kept
+    if (meeting.recordingPath) {
+      meeting.transcript = undefined;
+      meeting.transcriptSegments = [] as any;
+    }
     await meeting.save();
     queue.add('meeting.process', { meetingId: String(meeting._id) });
     res.json({ ok: true });

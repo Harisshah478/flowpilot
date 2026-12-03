@@ -30,21 +30,44 @@ export interface Transcript {
 }
 
 /** OpenAI-compatible /audio/transcriptions (works with Groq or OpenAI Whisper). */
-export async function transcribe(filePath: string): Promise<Transcript> {
-  if (!config.sttKey) {
-    throw new Error('No speech-to-text key configured. Set STT_API_KEY, or paste the transcript instead.');
-  }
+/** Hindi (Devanagari) script: Whisper often labels spoken Urdu as Hindi and writes it this way. */
+export const DEVANAGARI = /[ऀ-ॿ]/;
+
+/**
+ * Whisper copies the writing style of its prompt, so an example in Roman Urdu + English
+ * (with the attendees' names) keeps the transcript in Latin script and spells names right.
+ */
+export function sttPrompt(names: string[] = []) {
+  const who = names.length ? `Attendees: ${names.join(', ')}. ` : '';
+  return `${who}Assalam o alaikum. Ali, please quotation Friday tak bhej dena. Ji theek hai, main kar dunga. Budget approve ho gaya hai.`;
+}
+
+async function whisper(filePath: string, prompt: string, language?: string) {
   const form = new FormData();
   form.append('file', new Blob([fs.readFileSync(filePath)]), path.basename(filePath));
   form.append('model', config.sttModel);
   form.append('response_format', 'verbose_json');
+  form.append('prompt', prompt);
+  if (language) form.append('language', language);
   const res = await fetch(`${config.sttBaseUrl.replace(/\/$/, '')}/audio/transcriptions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.sttKey}` },
     body: form,
   });
   if (!res.ok) throw new Error(`Transcription failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
-  const data: any = await res.json();
+  return (await res.json()) as any;
+}
+
+export async function transcribe(filePath: string, names: string[] = []): Promise<Transcript> {
+  if (!config.sttKey) {
+    throw new Error('No speech-to-text key configured. Set STT_API_KEY, or paste the transcript instead.');
+  }
+  const prompt = sttPrompt(names);
+  let data = await whisper(filePath, prompt, config.sttLanguage || undefined);
+  // Spoken Urdu came back in Hindi script: transcribe again in Latin script (Roman Urdu + English).
+  if (!config.sttLanguage && DEVANAGARI.test(String(data.text))) {
+    data = await whisper(filePath, prompt, 'en');
+  }
   const segments = (data.segments || []).map((s: any) => ({ start: s.start, end: s.end, text: String(s.text).trim() }));
   return { text: data.text, language: data.language, segments };
 }
